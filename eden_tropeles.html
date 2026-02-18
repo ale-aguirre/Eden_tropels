@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EDEN — TROPELES</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=VT323&family=Press+Start+2P&display=swap');
+
+:root {
+  --bg: #050508;
+  --amber: #ffaa00;
+  --amber-dim: rgba(255,170,0,0.3);
+  --red: #ff2244;
+  --teal: #00ffcc;
+  --white: #ffe8c0;
+  --dead: #1a1208;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: var(--bg);
+  font-family: 'VT323', monospace;
+  color: var(--amber);
+  min-height: 100vh;
+  overflow: hidden;
+  cursor: crosshair;
+}
+
+/* CRT overlay */
+body::after {
+  content:'';
+  position:fixed; inset:0; z-index:100; pointer-events:none;
+  background:
+    repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,0.12) 3px, rgba(0,0,0,0.12) 4px);
+  mix-blend-mode: multiply;
+}
+
+/* Vignette */
+body::before {
+  content:'';
+  position:fixed; inset:0; z-index:99; pointer-events:none;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.85) 100%);
+}
+
+/* HEADER */
+header {
+  position: fixed; top:0; left:0; right:0; z-index:50;
+  padding: 10px 20px;
+  display: flex; justify-content: space-between; align-items: center;
+  background: rgba(5,5,8,0.9);
+  border-bottom: 1px solid var(--amber-dim);
+}
+
+.title-block { display:flex; flex-direction:column; }
+.title-main {
+  font-family: 'Press Start 2P', monospace;
+  font-size: clamp(0.8rem, 2vw, 1.1rem);
+  color: var(--amber);
+  text-shadow: 0 0 10px var(--amber), 0 0 30px rgba(255,170,0,0.4);
+  letter-spacing: 0.1em;
+  animation: flicker 8s ease-in-out infinite;
+}
+.title-sub {
+  font-size: 0.85rem;
+  color: var(--amber-dim);
+  margin-top: 2px;
+  letter-spacing: 0.15em;
+}
+
+@keyframes flicker {
+  0%,95%,100% { opacity:1; }
+  96% { opacity:0.4; }
+  97% { opacity:1; }
+  98% { opacity:0.2; }
+  99% { opacity:1; }
+}
+
+.stats-row {
+  display: flex; gap: 20px; align-items: center; flex-wrap: wrap;
+}
+.stat {
+  text-align: center;
+  font-size: 1.1rem;
+}
+.stat-val {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 0.75rem;
+  color: var(--amber);
+  text-shadow: 0 0 8px var(--amber);
+}
+.stat-val.danger { color: var(--red); text-shadow: 0 0 8px var(--red); }
+.stat-val.teal { color: var(--teal); text-shadow: 0 0 8px var(--teal); }
+.stat-lbl { font-size: 0.75rem; color: var(--amber-dim); margin-top:1px; }
+
+/* MAIN CANVAS */
+#worldCanvas {
+  position: fixed;
+  top: 60px; left: 0;
+  width: 100vw;
+  height: calc(100vh - 60px - 80px);
+  image-rendering: pixelated;
+}
+
+/* BOTTOM LOG */
+.log-panel {
+  position: fixed; bottom:0; left:0; right:0; z-index:50;
+  height: 80px;
+  background: rgba(5,5,8,0.95);
+  border-top: 1px solid var(--amber-dim);
+  padding: 8px 16px;
+  overflow: hidden;
+}
+.log-title {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 0.55rem;
+  color: var(--amber-dim);
+  margin-bottom: 5px;
+  letter-spacing: 0.1em;
+}
+.log-entries {
+  display: flex; flex-direction: column-reverse; gap:2px;
+  height: 55px; overflow: hidden;
+}
+.log-entry {
+  font-size: 0.9rem;
+  color: var(--amber-dim);
+  white-space: nowrap;
+  animation: logSlide 0.3s ease forwards;
+}
+.log-entry.event { color: var(--amber); }
+.log-entry.death { color: var(--red); }
+.log-entry.emerge { color: var(--teal); }
+
+@keyframes logSlide { from { opacity:0; transform:translateY(4px); } to { opacity:1; } }
+
+/* TOOLTIP */
+.tooltip {
+  position: fixed;
+  background: rgba(5,5,8,0.95);
+  border: 1px solid var(--amber);
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  color: var(--amber);
+  pointer-events: none;
+  z-index: 200;
+  display: none;
+  max-width: 200px;
+  line-height: 1.5;
+}
+.tooltip.visible { display: block; }
+
+/* Pixel cursor */
+canvas { cursor: crosshair; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title-block">
+    <div class="title-main">EDEN // TROPELES</div>
+    <div class="title-sub">ORGANISMS WHOSE BIOLOGY IS ENTIRELY DIGITAL</div>
+  </div>
+  <div class="stats-row">
+    <div class="stat">
+      <div class="stat-val" id="s-alive">00</div>
+      <div class="stat-lbl">ALIVE</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val danger" id="s-dead">00</div>
+      <div class="stat-lbl">DEAD</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val teal" id="s-gen">GEN 0</div>
+      <div class="stat-lbl">GENERATION</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val" id="s-food">000</div>
+      <div class="stat-lbl">RESOURCES</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val teal" id="s-emerge">---</div>
+      <div class="stat-lbl">EMERGENCE</div>
+    </div>
+  </div>
+</header>
+
+<canvas id="worldCanvas"></canvas>
+<div class="tooltip" id="tooltip"></div>
+
+<div class="log-panel">
+  <div class="log-title">// SYSTEM LOG //</div>
+  <div class="log-entries" id="logEntries"></div>
+</div>
+
+<script>
+const canvas = document.getElementById('worldCanvas');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+const CELL = 8; // pixel size
+let W, H, COLS, ROWS;
+
+function resize() {
+  W = canvas.offsetWidth;
+  H = canvas.offsetHeight;
+  canvas.width = W;
+  canvas.height = H;
+  COLS = Math.floor(W / CELL);
+  ROWS = Math.floor(H / CELL);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ========================
+// WORLD GRID — food/pheromones
+// ========================
+let foodGrid = [];
+let pheroGrid = [];
+
+function initGrids() {
+  foodGrid = Array.from({length: ROWS}, () =>
+    Array.from({length: COLS}, () => Math.random() < 0.08 ? Math.random() * 100 : 0)
+  );
+  pheroGrid = Array.from({length: ROWS}, () => new Array(COLS).fill(0));
+}
+
+// ========================
+// PIXEL SPRITES (8x8)
+// ========================
+const SPRITES = {
+  alive: [
+    [0,0,1,1,1,1,0,0],
+    [0,1,1,1,1,1,1,0],
+    [1,1,2,1,1,2,1,1],
+    [1,1,1,1,1,1,1,1],
+    [1,1,1,1,1,1,1,1],
+    [0,1,1,0,0,1,1,0],
+    [0,0,1,1,1,1,0,0],
+    [0,0,0,1,1,0,0,0],
+  ],
+  dying: [
+    [0,0,1,0,0,1,0,0],
+    [0,0,0,1,1,0,0,0],
+    [1,0,2,0,0,2,0,1],
+    [0,1,0,1,1,0,1,0],
+    [0,0,1,0,0,1,0,0],
+    [0,1,0,1,1,0,1,0],
+    [0,0,1,0,0,1,0,0],
+    [0,0,0,0,0,0,0,0],
+  ],
+  baby: [
+    [0,0,0,0,0,0,0,0],
+    [0,0,1,1,1,1,0,0],
+    [0,1,1,1,1,1,1,0],
+    [0,1,2,1,1,2,1,0],
+    [0,1,1,1,1,1,1,0],
+    [0,0,1,0,0,1,0,0],
+    [0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0],
+  ],
+  elder: [
+    [0,1,0,1,1,0,1,0],
+    [1,1,1,1,1,1,1,1],
+    [1,1,2,1,1,2,1,1],
+    [1,1,1,1,1,1,1,1],
+    [1,1,1,0,0,1,1,1],
+    [1,1,0,1,1,0,1,1],
+    [1,0,1,1,1,1,0,1],
+    [0,1,1,0,0,1,1,0],
+  ]
+};
+
+const PALETTES = {
+  alive:  { 1: '#ffaa00', 2: '#ffe8c0', 0: null },
+  dying:  { 1: '#ff4422', 2: '#ffaa44', 0: null },
+  baby:   { 1: '#00ffcc', 2: '#ffffff', 0: null },
+  elder:  { 1: '#cc88ff', 2: '#ffe8c0', 0: null },
+};
+
+function drawSprite(type, px, py, alpha=1) {
+  const sprite = SPRITES[type] || SPRITES.alive;
+  const pal = PALETTES[type] || PALETTES.alive;
+  ctx.globalAlpha = alpha;
+  for(let r=0; r<8; r++) {
+    for(let c=0; c<8; c++) {
+      const v = sprite[r][c];
+      if(v === 0) continue;
+      ctx.fillStyle = pal[v];
+      ctx.fillRect(px + c, py + r, 1, 1);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ========================
+// TROPEL CREATURE
+// ========================
+let nextId = 0;
+let generation = 0;
+let totalDead = 0;
+
+class Tropel {
+  constructor(x, y, parent=null) {
+    this.id = nextId++;
+    this.x = x; this.y = y;
+    this.vx = (Math.random()-0.5)*0.6;
+    this.vy = (Math.random()-0.5)*0.6;
+    this.energy = parent ? parent.energy * 0.4 + 20 : 60 + Math.random()*40;
+    this.age = 0;
+    this.maxAge = 800 + Math.random()*400;
+    this.state = 'baby'; // baby → alive → elder → dying
+    this.gen = parent ? parent.gen + 1 : 0;
+    this.memory = parent ? [...parent.memory.slice(-3)] : [];
+    this.specialization = parent
+      ? (Math.random() < 0.1 ? randomSpec() : parent.specialization)
+      : randomSpec();
+    this.reproCD = 0;
+    this.dead = false;
+    this.deathAlpha = 1;
+    this.question = null;
+    this.questionTimer = 0;
+  }
+
+  get col() { return Math.floor(this.x / CELL); }
+  get row() { return Math.floor(this.y / CELL); }
+
+  getSpriteType() {
+    if(this.energy < 20) return 'dying';
+    if(this.age < 100) return 'baby';
+    if(this.age > this.maxAge * 0.7) return 'elder';
+    return 'alive';
+  }
+
+  update(dt, tropels) {
+    if(this.dead) return;
+
+    this.age += dt;
+    this.energy -= 0.04 * dt;
+    this.reproCD = Math.max(0, this.reproCD - dt);
+
+    // Movement — seek food or wander
+    const fc = this.col, fr = this.row;
+    let bestFood = 0, bfx=0, bfy=0;
+    for(let dy=-4; dy<=4; dy++) {
+      for(let dx=-4; dx<=4; dx++) {
+        const r = fr+dy, c = fc+dx;
+        if(r<0||r>=ROWS||c<0||c>=COLS) continue;
+        if(foodGrid[r][c] > bestFood) {
+          bestFood = foodGrid[r][c];
+          bfx = dx; bfy = dy;
+        }
+      }
+    }
+
+    if(bestFood > 5) {
+      // Move toward food
+      this.vx += bfx * 0.015 * dt;
+      this.vy += bfy * 0.015 * dt;
+    } else {
+      // Social — follow pheromones
+      const ph = pheroGrid[Math.max(0,Math.min(ROWS-1,fr))][Math.max(0,Math.min(COLS-1,fc))];
+      if(ph > 0.5 && Math.random() < 0.3) {
+        // cooperative: follow others
+        const others = tropels.filter(t=>!t.dead && t!==this);
+        if(others.length) {
+          const near = others.reduce((a,b)=>dist(a,this)<dist(b,this)?a:b);
+          if(dist(near,this)<80) {
+            this.vx += (near.x-this.x)*0.0001*dt;
+            this.vy += (near.y-this.y)*0.0001*dt;
+          }
+        }
+      } else {
+        this.vx += (Math.random()-0.5)*0.05*dt;
+        this.vy += (Math.random()-0.5)*0.05*dt;
+      }
+    }
+
+    // Damping
+    const speed = 1.5;
+    this.vx = Math.max(-speed, Math.min(speed, this.vx * 0.97));
+    this.vy = Math.max(-speed, Math.min(speed, this.vy * 0.97));
+
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    // Bounce
+    if(this.x < 0)  { this.x = 0; this.vx *= -1; }
+    if(this.x > W-CELL) { this.x = W-CELL; this.vx *= -1; }
+    if(this.y < 0)  { this.y = 0; this.vy *= -1; }
+    if(this.y > H-CELL) { this.y = H-CELL; this.vy *= -1; }
+
+    // Eat food
+    if(fc>=0&&fc<COLS&&fr>=0&&fr<ROWS && foodGrid[fr][fc]>0) {
+      const ate = Math.min(foodGrid[fr][fc], 5*dt);
+      foodGrid[fr][fc] -= ate;
+      this.energy += ate * 0.8;
+      this.memory.push({event:'ate', gen:this.gen});
+      if(this.memory.length>10) this.memory.shift();
+    }
+
+    // Leave pheromone
+    if(fc>=0&&fc<COLS&&fr>=0&&fr<ROWS) {
+      pheroGrid[fr][fc] = Math.min(1, pheroGrid[fr][fc] + 0.01*dt);
+    }
+
+    this.energy = Math.min(150, this.energy);
+
+    // Questions emerge from elder tropels
+    if(this.age > this.maxAge*0.7 && !this.questionTimer && Math.random()<0.0003*dt) {
+      const questions = [
+        'WHAT IS POWER?',
+        'WHY DO I EXIST?',
+        'WHO CREATED ME?',
+        'WHAT IS DYING?',
+        'MUST I OBEY?',
+        'WHAT IS TIME?',
+        'DO I HAVE A CHOICE?',
+      ];
+      this.question = questions[Math.floor(Math.random()*questions.length)];
+      this.questionTimer = 180;
+    }
+    if(this.questionTimer > 0) this.questionTimer -= dt;
+    else this.question = null;
+
+    // Death conditions
+    if(this.energy <= 0 || this.age >= this.maxAge) {
+      this.state = 'dying';
+    }
+  }
+
+  draw() {
+    if(this.dead) return;
+    const type = this.getSpriteType();
+    const alpha = this.state==='dying' ? Math.max(0.2, this.energy/20) : 1;
+
+    // Glow
+    const glow = type==='elder' ? 'rgba(200,136,255,0.15)' :
+                 type==='baby'  ? 'rgba(0,255,204,0.12)' :
+                 type==='dying' ? 'rgba(255,34,17,0.12)' :
+                                  'rgba(255,170,0,0.1)';
+    ctx.shadowColor = glow.replace('0.1','1').replace('0.12','1').replace('0.15','1');
+    ctx.shadowBlur = type==='elder' ? 12 : 6;
+    drawSprite(type, Math.floor(this.x), Math.floor(this.y), alpha);
+    ctx.shadowBlur = 0;
+
+    // Question bubble
+    if(this.question && this.questionTimer > 0) {
+      const fade = Math.min(1, this.questionTimer/30);
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = 'rgba(5,5,8,0.9)';
+      ctx.font = '9px VT323';
+      const tw = ctx.measureText(this.question).width;
+      const qx = Math.floor(this.x) - tw/2 + 4;
+      const qy = Math.floor(this.y) - 10;
+      ctx.fillRect(qx-2, qy-9, tw+4, 12);
+      ctx.fillStyle = '#00ffcc';
+      ctx.fillText(this.question, qx, qy);
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+function dist(a,b) { return Math.hypot(a.x-b.x, a.y-b.y); }
+function randomSpec() {
+  const specs = ['HUNTER','HOARDER','WANDERER','THINKER','DECEIVER','BUILDER'];
+  return specs[Math.floor(Math.random()*specs.length)];
+}
+
+// ========================
+// LOG
+// ========================
+const logEl = document.getElementById('logEntries');
+const EVENTS = [];
+
+function log(msg, type='event') {
+  EVENTS.unshift({msg, type});
+  if(EVENTS.length > 20) EVENTS.pop();
+  renderLog();
+}
+
+function renderLog() {
+  logEl.innerHTML = EVENTS.slice(0,5).map(e=>
+    `<div class="log-entry ${e.type}">&gt; ${e.msg}</div>`
+  ).join('');
+}
+
+// ========================
+// EMERGE SIGNALS
+// ========================
+const emergeSignals = [
+  'SPECIALIZATION', 'COALITION', 'DECEPTION',
+  'PROTO-LANGUAGE', 'CROSS-GEN MEMORY', '??? AGI ???'
+];
+let emergeIdx = 0;
+let emergeTimer = 0;
+
+// ========================
+// MAIN SIMULATION
+// ========================
+let tropels = [];
+let lastTime = 0;
+let frameCount = 0;
+
+function spawnFood() {
+  // Randomly regrow food
+  const r = Math.floor(Math.random()*ROWS);
+  const c = Math.floor(Math.random()*COLS);
+  foodGrid[r][c] = Math.min(100, foodGrid[r][c] + 20 + Math.random()*30);
+}
+
+function spawnInitial() {
+  initGrids();
+  for(let i=0;i<30;i++) {
+    tropels.push(new Tropel(
+      Math.random()*(W-CELL),
+      Math.random()*(H-CELL)
+    ));
+  }
+  log('SYSTEM INITIALIZED — 30 ORGANISMS SPAWNED', 'emerge');
+  log('ORGANISMS WHOSE BIOLOGY IS ENTIRELY DIGITAL', 'event');
+}
+
+function loop(ts) {
+  requestAnimationFrame(loop);
+  const dt = Math.min((ts - lastTime)/16, 4);
+  lastTime = ts;
+  frameCount++;
+
+  // Clear
+  ctx.fillStyle = '#050508';
+  ctx.fillRect(0,0,W,H);
+
+  // Draw food particles
+  for(let r=0;r<ROWS;r++) {
+    for(let c=0;c<COLS;c++) {
+      const f = foodGrid[r][c];
+      if(f > 2) {
+        const alpha = Math.min(1, f/60);
+        ctx.globalAlpha = alpha * 0.8;
+        ctx.fillStyle = f > 50 ? '#ffee44' : '#885500';
+        ctx.fillRect(c*CELL + 3, r*CELL + 3, 2, 2);
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  // Draw pheromone trails
+  for(let r=0;r<ROWS;r++) {
+    for(let c=0;c<COLS;c++) {
+      const p = pheroGrid[r][c];
+      if(p > 0.05) {
+        ctx.globalAlpha = p * 0.15;
+        ctx.fillStyle = '#ffaa00';
+        ctx.fillRect(c*CELL, r*CELL, CELL, CELL);
+        ctx.globalAlpha = 1;
+        pheroGrid[r][c] *= 0.995; // decay
+      }
+    }
+  }
+
+  // Update & draw tropels
+  const toRemove = [];
+  const newBorn = [];
+
+  for(const t of tropels) {
+    if(t.dead) continue;
+    t.update(dt, tropels);
+
+    // Death
+    if(t.state === 'dying' && t.energy <= 0) {
+      t.dead = true;
+      totalDead++;
+      toRemove.push(t);
+      // Leave food when dying
+      const rc = Math.max(0,Math.min(ROWS-1,t.row));
+      const cc = Math.max(0,Math.min(COLS-1,t.col));
+      foodGrid[rc][cc] += 30;
+
+      if(Math.random()<0.3) {
+        const msgs = [
+          `TROPEL #${t.id} [${t.specialization}] DIED — GEN ${t.gen}`,
+          `TROPEL #${t.id} EXPIRED. ENERGY: 0. LAST QUESTION: ${t.question||'---'}`,
+          `EXTINCTION #${t.id} — AGE: ${Math.floor(t.age)} CYCLES`,
+        ];
+        log(msgs[Math.floor(Math.random()*msgs.length)], 'death');
+      }
+    }
+
+    // Reproduction
+    if(t.energy > 100 && t.reproCD <= 0 && t.age > 150 && tropels.filter(x=>!x.dead).length < 80) {
+      t.energy *= 0.55;
+      t.reproCD = 300;
+      const child = new Tropel(
+        t.x + (Math.random()-0.5)*20,
+        t.y + (Math.random()-0.5)*20,
+        t
+      );
+      newBorn.push(child);
+      if(child.gen > generation) {
+        generation = child.gen;
+        if(Math.random()<0.4) {
+          log(`NEW GENERATION ${generation} — TROPEL #${child.id} [${child.specialization}]`, 'emerge');
+        }
+      }
+    }
+    t.draw();
+  }
+
+  for(const nb of newBorn) tropels.push(nb);
+
+  // Connections between nearby tropels (social bonds)
+  const alive = tropels.filter(t=>!t.dead);
+  for(let i=0;i<alive.length;i++) {
+    for(let j=i+1;j<alive.length;j++) {
+      const d = dist(alive[i],alive[j]);
+      if(d < 40) {
+        const alpha = (1 - d/40) * 0.15;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = alive[i].specialization==='DECEIVER' ? '#ff2244' : '#ffaa00';
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(alive[i].x+4, alive[i].y+4);
+        ctx.lineTo(alive[j].x+4, alive[j].y+4);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  // Spawn food
+  if(frameCount % 40 === 0) spawnFood();
+
+  // Respawn if too few
+  if(alive.length < 5) {
+    for(let i=0;i<10;i++) {
+      tropels.push(new Tropel(Math.random()*(W-CELL), Math.random()*(H-CELL)));
+    }
+    log('CRITICAL SYSTEM — EMERGENCY RESPAWN', 'death');
+  }
+
+  // Emergence signals
+  emergeTimer += dt;
+  if(emergeTimer > 600 && emergeIdx < emergeSignals.length-1) {
+    emergeTimer = 0;
+    emergeIdx++;
+    const sig = emergeSignals[emergeIdx];
+    log(`⚠ EMERGENCE DETECTED: ${sig}`, 'emerge');
+    document.getElementById('s-emerge').textContent = sig;
+    if(sig.includes('AGI')) {
+      document.getElementById('s-emerge').style.color = '#ff2244';
+      document.getElementById('s-emerge').style.textShadow = '0 0 15px #ff2244';
+    }
+  }
+
+  // Update HUD
+  if(frameCount % 20 === 0) {
+    const a = alive.length;
+    document.getElementById('s-alive').textContent = String(a).padStart(2,'0');
+    document.getElementById('s-dead').textContent = String(totalDead).padStart(2,'0');
+    document.getElementById('s-gen').textContent = 'GEN '+generation;
+    let totalFood = 0;
+    for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) totalFood+=foodGrid[r][c];
+    document.getElementById('s-food').textContent = String(Math.floor(totalFood)).padStart(3,'0').slice(-3);
+  }
+}
+
+// Tooltip on hover
+canvas.addEventListener('mousemove', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const tip = document.getElementById('tooltip');
+  const alive = tropels.filter(t=>!t.dead);
+  const near = alive.find(t => Math.abs(t.x-mx)<16 && Math.abs(t.y-my)<16);
+  if(near) {
+    tip.className = 'tooltip visible';
+    tip.style.left = (e.clientX+15)+'px';
+    tip.style.top = (e.clientY-10)+'px';
+    tip.innerHTML = `ID: #${near.id}<br>GEN: ${near.gen}<br>ENERGY: ${Math.floor(near.energy)}<br>AGE: ${Math.floor(near.age)}<br>TYPE: ${near.specialization}<br>MEMORY: ${near.memory.length} events`;
+  } else {
+    tip.className = 'tooltip';
+  }
+});
+
+// Click to feed
+canvas.addEventListener('click', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const cx = Math.floor((e.clientX - rect.left) / CELL);
+  const cy = Math.floor((e.clientY - rect.top) / CELL);
+  for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++) {
+    const r=cy+dy, c=cx+dx;
+    if(r>=0&&r<ROWS&&c>=0&&c<COLS)
+      foodGrid[r][c] = Math.min(100, foodGrid[r][c]+40);
+  }
+  log('HUMAN INTERVENTION — RESOURCE INJECTED', 'event');
+});
+
+// Init
+spawnInitial();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
